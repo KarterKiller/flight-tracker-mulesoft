@@ -1,0 +1,215 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:salesforce="http://www.mulesoft.org/schema/mule/salesforce" 
+      xmlns="http://www.mulesoft.org/schema/mule/core" 
+      xmlns:apikit="http://www.mulesoft.org/schema/mule/mule-apikit" 
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" 
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" 
+      xmlns:http="http://www.mulesoft.org/schema/mule/http" 
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" 
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd 
+      http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd 
+      http://www.mulesoft.org/schema/mule/mule-apikit http://www.mulesoft.org/schema/mule/mule-apikit/current/mule-apikit.xsd 
+      http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd 
+      http://www.mulesoft.org/schema/mule/salesforce http://www.mulesoft.org/schema/mule/salesforce/current/mule-salesforce.xsd">
+
+    <http:listener-config name="salesforce-flights-api-httpListenerConfig">
+        <http:listener-connection host="0.0.0.0" port="8081"/>
+    </http:listener-config>
+
+    <apikit:config name="salesforce-flights-api-config" 
+        api="salesforce-flights-api.raml" 
+        outboundHeadersMapName="outboundHeaders" 
+        httpStatusVarName="httpStatus"/>
+
+    <salesforce:sfdc-config name="Salesforce_Config">
+    <salesforce:basic-connection 
+        username="${salesforce.username}" 
+        password="${salesforce.password}" 
+        securityToken="${salesforce.token}" 
+        url="${salesforce.url}"/>
+</salesforce:sfdc-config>
+
+    <flow name="salesforce-flights-api-main">
+        <http:listener config-ref="salesforce-flights-api-httpListenerConfig" path="/api/*">
+            <http:response statusCode="#[vars.httpStatus default 200]">
+                <http:headers>#[vars.outboundHeaders default {}]</http:headers>
+            </http:response>
+            <http:error-response statusCode="#[vars.httpStatus default 500]">
+                <http:body>#[payload]</http:body>
+                <http:headers>#[vars.outboundHeaders default {}]</http:headers>
+            </http:error-response>
+        </http:listener>
+        <apikit:router config-ref="salesforce-flights-api-config"/>
+        <error-handler>
+            <on-error-propagate type="APIKIT:BAD_REQUEST">
+                <ee:transform>
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0 output application/json --- {message: "Bad request"}]]></ee:set-payload>
+                    </ee:message>
+                    <ee:variables>
+                        <ee:set-variable variableName="httpStatus">400</ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+            </on-error-propagate>
+            <on-error-propagate type="APIKIT:NOT_FOUND">
+                <ee:transform>
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0 output application/json --- {message: "Resource not found"}]]></ee:set-payload>
+                    </ee:message>
+                    <ee:variables>
+                        <ee:set-variable variableName="httpStatus">404</ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+            </on-error-propagate>
+            <on-error-propagate type="APIKIT:METHOD_NOT_ALLOWED">
+                <ee:transform>
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0 output application/json --- {message: "Method not allowed"}]]></ee:set-payload>
+                    </ee:message>
+                    <ee:variables>
+                        <ee:set-variable variableName="httpStatus">405</ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+            </on-error-propagate>
+        </error-handler>
+    </flow>
+
+    <flow name="salesforce-flights-api-console">
+        <http:listener config-ref="salesforce-flights-api-httpListenerConfig" path="/console/*">
+            <http:response statusCode="#[vars.httpStatus default 200]">
+                <http:headers>#[vars.outboundHeaders default {}]</http:headers>
+            </http:response>
+            <http:error-response statusCode="#[vars.httpStatus default 500]">
+                <http:body>#[payload]</http:body>
+                <http:headers>#[vars.outboundHeaders default {}]</http:headers>
+            </http:error-response>
+        </http:listener>
+        <apikit:console config-ref="salesforce-flights-api-config"/>
+        <error-handler>
+            <on-error-propagate type="APIKIT:NOT_FOUND">
+                <ee:transform>
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0 output application/json --- {message: "Resource not found"}]]></ee:set-payload>
+                    </ee:message>
+                    <ee:variables>
+                        <ee:set-variable variableName="httpStatus">404</ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+            </on-error-propagate>
+        </error-handler>
+    </flow>
+
+    <flow name="get:\flights:salesforce-flights-api-config">
+        <salesforce:query config-ref="Salesforce_Config" doc:name="Query All Flights">
+            <salesforce:salesforce-query>SELECT Id, Name, FlightNumber__c, Compagny__c, Aircraft_type__c, DepartureDate__c, Origin__c, Destination__c FROM Flight__c</salesforce:salesforce-query>
+        </salesforce:query>
+        <ee:transform doc:name="Transform to JSON">
+            <ee:message>
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+payload map (flight) -> {
+    id: flight.Id,
+    flightNumber: flight.FlightNumber__c default "",
+    compagny: flight.Compagny__c default "",
+    aircraftType: flight.Aircraft_type__c default "",
+    departureDate: flight.DepartureDate__c as String default "",
+    origin: flight.Origin__c default "",
+    destination: flight.Destination__c default "",
+    status: flight.Status__c default ""  
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+
+    <flow name="get:\flights\today:salesforce-flights-api-config">
+        <salesforce:query config-ref="Salesforce_Config" doc:name="Query Today Flights">
+            <salesforce:salesforce-query>SELECT Id, Name, FlightNumber__c, Compagny__c, Aircraft_type__c, DepartureDate__c, Origin__c, Destination__c FROM Flight__c WHERE DepartureDate__c = TODAY</salesforce:salesforce-query>
+        </salesforce:query>
+        <ee:transform doc:name="Transform to JSON">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload map (flight) -> {
+    id: flight.Id,
+    flightNumber: flight.FlightNumber__c default "",
+    compagny: flight.Compagny__c default "",
+    aircraftType: flight.Aircraft_type__c default "",
+    departureDate: flight.DepartureDate__c as String default "",
+    origin: flight.Origin__c default "",
+    destination: flight.Destination__c default "",
+    status: flight.Status__c default ""  
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+
+    <flow name="syncFlightsFromOpenSky">
+        <scheduler doc:name="Every 5 minutes">
+            <scheduling-strategy>
+                <fixed-frequency frequency="5" timeUnit="SECONDS"/>
+            </scheduling-strategy>
+        </scheduler>
+        <http:request method="GET"
+            url="https://opensky-network.org/api/states/all?lamin=43&amp;lomin=5&amp;lamax=46&amp;lomax=8"
+            doc:name="Get OpenSky Flights"/>
+        <ee:transform doc:name="Extract first 10 flights">
+            <ee:message>
+                <ee:set-payload><![CDATA[
+                %dw 2.0
+                output application/json
+                ---
+                payload.states[0 to 9]
+                ]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+        <foreach doc:name="For Each Flight">
+            <set-variable variableName="icao24" value="#[payload[0]]" doc:name="Set icao24"/>
+            <set-variable variableName="callsign" value="#[trim(payload[1] default '')]" doc:name="Set callsign"/>
+            <set-variable variableName="country" value="#[payload[2]]" doc:name="Set country"/>
+            <set-variable variableName="onGround" 
+    value="#[payload[8] as String]" 
+    doc:name="Set onGround"/>
+            <try doc:name="Try Metadata">
+    <http:request method="GET"
+        url="#['https://opensky-network.org/api/metadata/aircraft/icao/' ++ vars.icao24]"
+        doc:name="Get Aircraft Metadata"/>
+    <error-handler>
+    <on-error-continue type="ANY" doc:name="Handle Any Error">
+        <logger level="DEBUG" 
+            message="#['No metadata for icao: ' ++ vars.icao24 ++ ' - ' ++ error.description]"
+            doc:name="Log Skipped"/>
+        <set-payload value="#[{operator: vars.country, model: 'Unknown'}]"
+            doc:name="Default Metadata"/>
+    </on-error-continue>
+</error-handler>
+</try>
+<ee:transform doc:name="Transform to Flight__c">
+    <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+[{
+    "FlightNumber__c": vars.callsign,
+    "Compagny__c": payload.operator default vars.country,
+    "Aircraft_type__c": payload.model default "Unknown",
+    "Origin__c": vars.country,
+    "Destination__c": "Unknown",
+    "DepartureDate__c": now() as Date,
+    "Status__c": if (vars.onGround == "true") "On Ground 🛬" else "In Flight ✈️",
+    "Name": vars.callsign
+}]]]></ee:set-payload>
+    </ee:message>
+</ee:transform>
+<salesforce:upsert objectType="Flight__c"
+    externalIdFieldName="FlightNumber__c"
+    config-ref="Salesforce_Config"
+    doc:name="Upsert Flight in Salesforce"/>
+        </foreach>
+        <logger level="INFO"
+            message="Sync complete — flights updated in Salesforce"
+            doc:name="Log completion"/>
+    </flow>
+
+</mule>

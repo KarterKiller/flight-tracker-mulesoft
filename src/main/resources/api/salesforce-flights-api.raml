@@ -1,0 +1,31 @@
+#%RAML 1.0
+title: Salesforce Flights API
+
+types:
+  Flight:
+    properties:
+      id: string
+      flightNumber: string
+      compagny: string
+      aircraftType: string
+      departureDate: string
+      origin: string
+      destination: string
+
+/flights:
+  get:
+    description: Get all flights
+    responses:
+      200:
+        body:
+          application/json:
+            type: Flight[]
+
+  /today:
+    get:
+      description: Get today flights only
+      responses:
+        200:
+          body:
+            application/json:
+              type: Flight[]
